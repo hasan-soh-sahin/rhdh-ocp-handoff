@@ -5,6 +5,7 @@
 # Kullanim (oc login olduktan sonra):
 #   bash ocp-discovery.sh > ocp-durum.txt 2>&1
 #   MASK_DOMAIN=sirket.local bash ocp-discovery.sh > ocp-durum.txt 2>&1   # bu domain'i <DOMAIN> yapar
+#   (bash -x KULLANMA: komut dokumunde maskelenen domain acik gorunur)
 #   RHDH_NS=rhdh bash ocp-discovery.sh ...                                # RHDH namespace'i biliniyorsa
 #
 # Guvenlik: Secret ICERIKLERI okunmaz (yalniz adlar). ConfigMap/CR dokumlerinde token/password/secret/key
@@ -25,6 +26,16 @@ redact() {
 }
 h() { printf '\n==================== %s ====================\n' "$*"; }
 run() { printf '$ %s\n' "$*"; eval "$@" 2>&1 | redact; }
+
+# On kontrol: API'ye ulasilamiyorsa yuzlerce hata satiri yerine ipucu ver ve dur
+if ! oc whoami >/dev/null 2>&1; then
+  echo "HATA: OCP API'ye baglanilamadi: $(oc whoami 2>&1 | head -1 | redact)"
+  echo "- 'Tunnel or SSL Forbidden' / proxy hatasi: HTTPS_PROXY tanimli ve API'yi de proxy'ye yolluyor."
+  echo "    env | grep -i proxy"
+  echo "    export NO_PROXY=\"\$NO_PROXY,<api-host>,.<domain>\" no_proxy=\"\$NO_PROXY\"   # veya: unset HTTPS_PROXY https_proxy"
+  echo "- 'Unauthorized' / oturum yok: oc login <api-url>"
+  exit 1
+fi
 
 h "0. Kimlik ve cluster"
 run "oc whoami"
