@@ -1,0 +1,2 @@
+# Windows'ta klonlansa da LF kalsin (bash CRLF ile calismaz)
+* text=auto eol=lf
