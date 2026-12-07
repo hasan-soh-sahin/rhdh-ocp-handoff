@@ -1,0 +1,186 @@
+# RHDH (community) - k3d / vanilla Kubernetes demo
+# GITHUB_TOKEN secret'i: kubectl -n rhdh create secret generic rhdh-secrets --from-literal=GITHUB_TOKEN=...
+global:
+  host: rhdh.localhost
+  catalogIndex:
+    image:
+      registry: quay.io
+      repository: rhdh/plugin-catalog-index
+      tag: "2.1.1"
+  dynamic:
+    includes:
+      - dynamic-plugins.default.yaml
+    plugins:
+      # RHDH 2.x: guest girisi ayri dynamic plugin, varsayilanda kapali
+      # (yoksa /api/auth/guest -> "Unknown auth provider 'guest'")
+      - package: oci://quay.io/rhdh/backstage-plugin-auth-backend-module-guest-provider@sha256:aac8dc9b7f60276cfea329bdf2a0bfe6a627234e11462e09b748cf6c6f5700ca
+        disabled: false
+      # python-airflow-job sablonundaki publish:github ve publish:github:pull-request adimlari icin (varsayilanda kapali)
+      - package: oci://quay.io/rhdh/backstage-plugin-scaffolder-backend-module-github@sha256:a1c173ba8ab8e0f439cd67724c92ba5315974a75d8aa804f572964bc69009841
+        disabled: false
+      # Kubernetes sekmesi (catalog-info: backstage.io/kubernetes-id); config asagida appConfig.kubernetes
+      - package: oci://quay.io/rhdh/backstage-plugin-kubernetes-backend@sha256:4ded99eb5fc5f70c469cf9dd5a4e633fc7b02d59b64b64937dec470d890c1572
+        disabled: false
+      - package: oci://quay.io/rhdh/backstage-plugin-kubernetes@sha256:286f0ceeb42fb687b33ca7a26833a0b31c6e7bfb0ad27f7b5f8d364fc773513a
+        disabled: false
+      # Tekton: 2.1'de community destekli, RHDH katalog index'inde YOK -> overlay reposundan (ghcr.io).
+      # Tag = bs_<backstage surumu>__<plugin surumu>; RHDH 2.1 = Backstage 1.54.9.
+      # NFS sekmeyi kendisi ekler; eski entity.page.ci mountPoint'leri 2.1'de calismaz.
+      # Veriyi kubernetes-backend uzerinden okur (asagida kubernetes.customResources).
+      - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-tekton:bs_1.54.9__4.0.5!backstage-community-plugin-tekton
+        disabled: false
+        pluginConfig:
+          dynamicPlugins:
+            frontend:
+              backstage-community.plugin-tekton:
+                translationResources:
+                  - importName: tektonTranslations
+                    ref: tektonTranslationRef
+      # Argo CD: Tekton gibi community, overlay reposundan (catalog-info: argocd/app-name).
+      # Backend asagidaki appConfig.argocd ile Argo CD'ye salt-okunur 'rhdh' hesabinin token'iyla baglanir.
+      - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd-backend:bs_1.54.9__1.7.2
+        disabled: false
+      - package: oci://ghcr.io/redhat-developer/rhdh-plugin-export-overlays/backstage-community-plugin-argocd:bs_1.54.9__3.1.3
+        disabled: false
+
+route:
+  enabled: false
+
+upstream:
+  ingress:
+    enabled: true
+    className: traefik
+    host: rhdh.localhost
+  backstage:
+    image:
+      registry: quay.io
+      repository: rhdh-community/rhdh
+      tag: "2.1.0"
+    podSecurityContext:
+      runAsUser: 1001
+      runAsGroup: 1001
+      fsGroup: 1001
+    extraEnvVarsSecrets:
+      - rhdh-secrets
+    # Liste chart varsayilanini ezer: ilk ikisi chart'in kendi degerleri, korunmali.
+    extraEnvVars:
+      - name: BACKEND_SECRET
+        valueFrom:
+          secretKeyRef:
+            key: backend-secret
+            name: '{{ include "rhdh.backend-secret-name" $ }}'
+      - name: POSTGRESQL_ADMIN_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            key: '{{- include "rhdh.postgresql.adminPasswordKey" . }}'
+            name: '{{- include "rhdh.postgresql.secretName" . }}'
+      # Kubernetes plugin'i cluster config'teki skipTLSVerify/caData'yi uygulamiyor
+      # ("self-signed certificate in certificate chain") -> k3s CA'sini Node'a global olarak tanit
+      - name: NODE_EXTRA_CA_CERTS
+        value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+    resources:
+      requests: { cpu: 250m, memory: 768Mi }
+      limits: { cpu: 1500m, memory: 2Gi, ephemeral-storage: 5Gi }
+    appConfig:
+      app:
+        title: Demo Developer Hub
+        baseUrl: http://rhdh.localhost:8080
+        # Sade arayuz. Diziler dynamic-plugin varsayilanlarini (app-config.dynamic-plugins.yaml) EZER:
+        # ilk dort techdocs satiri oradan kopya, korunmali.
+        extensions:
+          - addon:techdocs/expandable-navigation: false
+          - addon:techdocs/report-issue
+          - addon:techdocs/text-size: false
+          - addon:techdocs/light-box: false
+          - page:app/learning-paths: false   # kenar cubugundaki Learning Paths + sayfasi
+          # Quickstart ("Let's get you started with Developer Hub") sag paneli: cekmece,
+          # yardim menusundeki girdisi ve ilk giriste paneli otomatik acan oge
+          - app-drawer-content:quickstart/quickstart: false
+          - gh-menu-item:quickstart/quickstart: false
+          - app-root-element:app/quickstart-init: false
+      # Ana sayfa: varsayilan onboarding bolumu (Learning Paths karti dahil) kaldirildi
+      homepage:
+        defaultWidgets:
+          - id: rhdh-entity-section
+            ref: rhdh-entity-section
+            props: { title: Entity section }
+          - id: rhdh-template-section
+            ref: rhdh-template-section
+            props: { title: Template section }
+      backend:
+        baseUrl: http://rhdh.localhost:8080
+        cors:
+          origin: http://rhdh.localhost:8080
+      signInPage: guest
+      auth:
+        environment: development
+        providers:
+          guest:
+            dangerouslyAllowOutsideDevelopment: true
+            userEntityRef: user:default/guest
+      integrations:
+        github:
+          - host: github.com
+            token: ${GITHUB_TOKEN}
+      argocd:
+        appLocatorMethods:
+          - type: config
+            instances:
+              - name: k3d-argocd
+                url: http://argocd-server.argocd.svc.cluster.local
+                # rhdh-secrets icinde; bootstrap Argo CD 'rhdh' hesabi (role:readonly) icin uretir
+                token: ${ARGOCD_AUTH_TOKEN}
+      kubernetes:
+        serviceLocatorMethod:
+          type: multiTenant
+        # Tekton plugin'i PipelineRun/TaskRun'lari kubernetes-backend'den ister
+        customResources:
+          - group: tekton.dev
+            apiVersion: v1
+            plural: pipelineruns
+          - group: tekton.dev
+            apiVersion: v1
+            plural: taskruns
+        clusterLocatorMethods:
+          - type: config
+            clusters:
+              - name: k3d-airflow-demo
+                url: https://kubernetes.default.svc
+                authProvider: serviceAccount
+                # TLS: skipTLSVerify/caData bu surumde etkisiz -> asagida NODE_EXTRA_CA_CERTS
+                # k3d metrics-server'siz kuruluyor (bootstrap) -> metrics.k8s.io 404'u gosterme
+                skipMetricsLookup: true
+                # rhdh-secrets icinde; bootstrap k8s/rhdh-k8s-reader.yaml SA token'indan olusturur
+                serviceAccountToken: ${K8S_SA_TOKEN}
+      catalog:
+        rules:
+          - allow: [Component, System, API, Resource, Location, Template, Group, User, Domain]
+        locations:
+          - type: url
+            target: https://github.com/hasan-soh-sahin/backstage-templates/blob/main/catalog-info.yaml
+            rules:
+              - allow: [Template, Location, Group, User]
+          - type: url
+            target: https://github.com/hasan-soh-sahin/airflow-demo-dags/blob/main/catalog-info.yaml
+  postgresql:
+    primary:
+      podSecurityContext:
+        enabled: true
+        fsGroup: 26
+        runAsUser: 26
+      # volumePermissions init'i "chown <containerSecurityContext.runAsUser>:26" yapar;
+      # bitnami varsayilani 1001 -> fedora postgres (uid 26) pod yeniden olusunca chmod hatasi verir
+      containerSecurityContext:
+        enabled: true
+        runAsUser: 26
+      # chart varsayilani 1Gi/250m: rolling update'te iki RHDH pod'u baglaninca OOMKilled oluyordu
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { cpu: 1000m, memory: 2Gi, ephemeral-storage: 1Gi }
+    volumePermissions:
+      enabled: true
+      # docker.io/bitnami/* kaldirildi -> bitnamilegacy
+      image:
+        registry: docker.io
+        repository: bitnamilegacy/os-shell
+        tag: 11-debian-11-r43

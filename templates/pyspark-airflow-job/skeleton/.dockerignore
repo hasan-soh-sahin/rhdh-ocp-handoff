@@ -1,0 +1,10 @@
+# tests/ imaja dahil: Tekton (spark-job-build) testleri build edilen imajin icinde calistirir
+.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+spark-warehouse
+deploy
+catalog-info.yaml
+README.md

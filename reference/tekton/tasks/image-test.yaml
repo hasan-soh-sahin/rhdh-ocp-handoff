@@ -1,0 +1,29 @@
+# Testleri build edilen imajin icinde calistirir (imajdaki Java/PySpark/kutuphanelerle birebir ayni ortam).
+# Spark gibi sistem bagimliligi (JVM) olan islerde python-test (duz python imaji) yetmez.
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: image-test
+  namespace: ci
+spec:
+  params:
+    - name: image
+      type: string
+    - name: command
+      type: string
+      default: python -m pytest -q -p no:cacheprovider tests
+  steps:
+    - name: test
+      image: $(params.image)
+      workingDir: /app
+      computeResources:
+        requests: { cpu: 500m, memory: 1Gi }
+        limits: { memory: 2Gi }
+      script: |
+        #!/bin/sh
+        set -eu
+        if [ -d tests ]; then
+          $(params.command)
+        else
+          echo "imajda tests/ yok, test atlandi"
+        fi

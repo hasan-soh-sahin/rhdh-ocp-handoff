@@ -1,0 +1,56 @@
+# PySpark Airflow isi (RHDH "PySpark Airflow Isi" sablonu):
+#   clone -> kaniko build (tag = commit) -> pytest IMAJIN ICINDE (Java + PySpark) -> deploy/k3d/job-image.yaml'a etiket
+#   -> Argo CD airflow-jobs/<ad>-image ConfigMap'ini senkronlar -> DAG sonraki calismada yeni imaji kullanir
+# Imaj test'ten once registry'ye gider ama test gecmezse Git'e (= Argo CD / Airflow'a) yazilmaz.
+# ci-poller 'k3d-spark' topic'li repolarda her yeni commit'te baslatir.
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: spark-job-build
+  namespace: ci
+spec:
+  params:
+    - name: repo-url
+      type: string
+    - name: revision
+      type: string
+      default: main
+    - name: app-name
+      type: string
+    - name: registry
+      type: string
+      default: k3d-registry.localhost:5000
+  workspaces:
+    - name: shared
+  tasks:
+    - name: clone
+      taskRef: { name: git-clone }
+      params:
+        - { name: url, value: $(params.repo-url) }
+        - { name: revision, value: $(params.revision) }
+      workspaces:
+        - { name: output, workspace: shared }
+    - name: build
+      runAfter: [clone]
+      taskRef: { name: kaniko-build }
+      params:
+        - name: image
+          value: $(params.registry)/$(params.app-name):$(tasks.clone.results.commit)
+      workspaces:
+        - { name: source, workspace: shared }
+    - name: test
+      runAfter: [build]
+      taskRef: { name: image-test }
+      params:
+        - name: image
+          value: $(params.registry)/$(params.app-name):$(tasks.clone.results.commit)
+    - name: deploy
+      runAfter: [test]
+      taskRef: { name: gitops-update }
+      params:
+        - { name: app-name, value: $(params.app-name) }
+        - { name: revision, value: $(params.revision) }
+        - name: image
+          value: $(params.registry)/$(params.app-name):$(tasks.clone.results.commit)
+      workspaces:
+        - { name: source, workspace: shared }

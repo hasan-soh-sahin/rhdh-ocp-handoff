@@ -1,0 +1,25 @@
+# Tekton deployer SA, gitops-update task'inda Argo CD Application'larini okuyup
+# "refresh" anotasyonu koyabilsin (Git'i 60 sn beklemeden okutmak icin).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tekton-app-refresh
+  namespace: argocd
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tekton-app-refresh
+  namespace: argocd
+subjects:
+  - kind: ServiceAccount
+    name: deployer
+    namespace: ci
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tekton-app-refresh

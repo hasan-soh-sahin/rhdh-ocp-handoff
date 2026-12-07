@@ -1,0 +1,5 @@
+# ${{ values.name }} isinin Python bagimliliklari.
+# Sadece bu isin imajina kurulur; diger islerle ve Airflow'un kendisiyle cakismaz.
+# Surum sabitleyin (==). Ornek:
+# pandas==2.2.3
+# requests==2.32.3

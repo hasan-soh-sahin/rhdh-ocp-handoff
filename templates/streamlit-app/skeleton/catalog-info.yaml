@@ -1,0 +1,20 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ${{ values.name }}
+  description: ${{ values.description }}
+  annotations:
+    github.com/project-slug: hasan-soh-sahin/${{ values.name }}
+    # Kubernetes sekmesi (Deployment/Pod/Service), Tekton sekmesi (streamlit-build-deploy run'lari), Argo CD sekmesi
+    backstage.io/kubernetes-id: ${{ values.name }}
+    tekton.dev/cicd: "true"
+    argocd/app-name: ${{ values.name }}
+  tags: [python, streamlit]
+  links:
+    - url: http://${{ values.name }}.localhost:8080
+      title: Uygulama
+      icon: dashboard
+spec:
+  type: website
+  lifecycle: experimental
+  owner: ${{ values.owner }}

@@ -1,0 +1,31 @@
+# Uygulamanin kendi requirements.txt'ini kurup tests/ altindaki pytest testlerini kosar.
+# Imaj build edilmeden once hatayi yakalar.
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: python-test
+  namespace: ci
+spec:
+  params:
+    - name: python-image
+      type: string
+      default: python:3.12-slim   # uygulama Dockerfile'iyla ayni taban
+  workspaces:
+    - name: source
+  steps:
+    - name: pytest
+      image: $(params.python-image)
+      workingDir: $(workspaces.source.path)
+      env:
+        - { name: PIP_ROOT_USER_ACTION, value: ignore }
+        - { name: PIP_DISABLE_PIP_VERSION_CHECK, value: "1" }
+        - { name: PYTHONPYCACHEPREFIX, value: /tmp/pycache }   # workspace'i kirletme (kaniko context'i)
+      script: |
+        #!/bin/sh
+        set -eu
+        pip install -q --no-cache-dir -r requirements.txt pytest
+        if [ -d tests ]; then
+          python -m pytest -q -p no:cacheprovider tests
+        else
+          echo "tests/ yok, test atlandi"
+        fi

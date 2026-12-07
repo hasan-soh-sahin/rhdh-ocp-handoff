@@ -1,0 +1,85 @@
+# Python Airflow isleri (RHDH "Python Airflow Isi" sablonu) bu namespace'te kosar:
+#  - Argo CD her uygulama icin "<ad>-image" ConfigMap'ini (guncel imaj) buraya senkronlar
+#  - DAG o ConfigMap'i okur, KubernetesPodOperator ile pod'u burada baslatir
+# Airflow LocalExecutor: task'lar scheduler pod'unda calisir -> airflow-scheduler SA'ya yetki.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: airflow-jobs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: airflow-job-runner
+  namespace: airflow-jobs
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, watch, delete, patch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list, watch]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: airflow-job-runner
+  namespace: airflow-jobs
+subjects:
+  - { kind: ServiceAccount, name: airflow-scheduler, namespace: airflow }
+  - { kind: ServiceAccount, name: airflow-triggerer, namespace: airflow }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: airflow-job-runner }
+---
+# Tekton gitops-update task'i Argo CD'nin ConfigMap'i guncelledigini bekler (sadece okuma;
+# cluster'a yazan tek sey Argo CD)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tekton-job-reader
+  namespace: airflow-jobs
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tekton-job-reader
+  namespace: airflow-jobs
+subjects:
+  - { kind: ServiceAccount, name: deployer, namespace: ci }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: tekton-job-reader }
+---
+# Demo cluster'i korumak icin namespace tavani (tum isler toplami)
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: airflow-jobs
+  namespace: airflow-jobs
+spec:
+  hard:
+    pods: "10"
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.memory: 4Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: airflow-jobs-defaults
+  namespace: airflow-jobs
+spec:
+  limits:
+    - type: Container
+      defaultRequest: { cpu: 100m, memory: 128Mi }
+      default: { memory: 512Mi }

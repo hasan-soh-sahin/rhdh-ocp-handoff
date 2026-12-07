@@ -1,0 +1,8 @@
+# Bu isin guncel imaji. Tekton (gitops-update) her basarili build'de data.image'i gunceller,
+# Argo CD senkronlar, DAG her calismada buradan okur. Elle degistirmeyin.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ${{ values.name }}-image
+data:
+  image: k3d-registry.localhost:5000/${{ values.name }}:pending

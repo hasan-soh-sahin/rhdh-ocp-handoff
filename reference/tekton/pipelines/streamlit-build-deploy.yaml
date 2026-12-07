@@ -1,0 +1,52 @@
+# Streamlit web uygulamasi (RHDH "Python Streamlit Uygulamasi" sablonundan uretilen repo):
+#   clone -> kaniko build (tag = commit) -> imaj etiketini deploy/overlays/k3d'ye commit'le
+#   -> Argo CD streamlit-apps'e uygular -> rollout beklenir. http://<ad>.localhost:8080
+# ci-poller 'k3d-app' topic'li repolarda her yeni commit'te baslatir.
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: streamlit-build-deploy
+  namespace: ci
+spec:
+  params:
+    - name: repo-url
+      type: string
+    - name: revision
+      type: string
+      default: main
+    - name: app-name
+      type: string
+    - name: registry
+      type: string
+      default: k3d-registry.localhost:5000
+  workspaces:
+    - name: shared
+  tasks:
+    - name: clone
+      taskRef: { name: git-clone }
+      params:
+        - { name: url, value: $(params.repo-url) }
+        - { name: revision, value: $(params.revision) }
+      workspaces:
+        - { name: output, workspace: shared }
+    - name: build
+      runAfter: [clone]
+      taskRef: { name: kaniko-build }
+      params:
+        - name: image
+          value: $(params.registry)/$(params.app-name):$(tasks.clone.results.commit)
+      workspaces:
+        - { name: source, workspace: shared }
+    # GitOps: imaj etiketini uygulama reposuna yazar, cluster'a Argo CD uygular
+    - name: deploy
+      runAfter: [build]
+      taskRef: { name: gitops-update-kustomize }
+      params:
+        - { name: app-name, value: $(params.app-name) }
+        - { name: namespace, value: streamlit-apps }
+        - { name: revision, value: $(params.revision) }
+        - { name: image-placeholder, value: harbor.example.com/proje/$(params.app-name) }
+        - name: image
+          value: $(params.registry)/$(params.app-name):$(tasks.clone.results.commit)
+      workspaces:
+        - { name: source, workspace: shared }

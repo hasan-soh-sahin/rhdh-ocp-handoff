@@ -1,0 +1,130 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: pyspark-airflow-job
+  title: PySpark Airflow Isi
+  description: >-
+    Kendi imaji (Python + Java + PySpark) olan, Airflow'da zamanlanan bir Spark isi olusturur. Kod icin
+    yeni bir GitHub reposu acar; ortak DAG reposuna (airflow-demo-dags) DAG icin PR acar ve catalog'a kaydeder.
+    Spark pod icinde local modda calisir (demo / kucuk-orta veri).
+  tags: [python, spark, airflow]
+spec:
+  owner: group:platform-team
+  type: service
+
+  parameters:
+    - title: Is bilgileri
+      required: [name, owner, schedule]
+      properties:
+        name:
+          title: Is adi
+          type: string
+          description: Kucuk harf, rakam ve tire (orn. satis-spark). Repo, imaj ve DAG adi olur.
+          pattern: '^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$'
+          ui:autofocus: true
+        description:
+          title: Aciklama
+          type: string
+          default: PySpark Airflow isi
+        owner:
+          title: Sahip takim
+          type: string
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: Group
+        schedule:
+          title: Calisma sikligi
+          type: string
+          default: '@daily'
+          enum: ['@hourly', '@daily', '@weekly', 'manual']
+          enumNames: ['Saatlik', 'Gunluk', 'Haftalik', 'Sadece elle tetikleme']
+
+  steps:
+    # 1) Uygulama reposu: PySpark kodu + requirements.txt + Dockerfile (Java 21) + testler + deploy/k3d (Argo CD)
+    - id: fetch-app
+      name: Uygulama iskeletini hazirla
+      action: fetch:template
+      input:
+        url: ./skeleton
+        targetPath: ./app
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          owner: ${{ parameters.owner }}
+          dagFile: ${{ parameters.name | replace("-", "_") }}.py
+
+    - id: publish
+      name: GitHub'a gonder
+      action: publish:github
+      input:
+        sourcePath: ./app
+        repoUrl: github.com?owner=hasan-soh-sahin&repo=${{ parameters.name }}
+        defaultBranch: main
+        repoVisibility: private
+        description: ${{ parameters.description }}
+        gitAuthorName: hasan-soh-sahin
+        gitAuthorEmail: ci-bot@example.com
+        # ci-poller: k3d-spark topic'i -> Argo CD Application + spark-job-build pipeline'i
+        topics: [k3d-spark]
+
+    # 2) Ortak DAG reposu: isi zamanlayan DAG dosyasi (merge edilince Airflow git-sync ile alir)
+    - id: fetch-dag
+      name: DAG dosyasini hazirla
+      action: fetch:template
+      input:
+        url: ./dag
+        targetPath: ./dag-pr
+        values:
+          name: ${{ parameters.name }}
+          module: ${{ parameters.name | replace("-", "_") }}
+          description: ${{ parameters.description }}
+          owner: ${{ parameters.owner }}
+          team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+          schedule: ${{ parameters.schedule }}
+
+    - id: dag-pr
+      name: Ortak DAG reposuna PR ac
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=hasan-soh-sahin&repo=airflow-demo-dags
+        branchName: add-dag-${{ parameters.name }}
+        title: "DAG ekle: ${{ parameters.name }} (Spark)"
+        description: |
+          RHDH "PySpark Airflow Isi" sablonuyla uretildi.
+
+          - Is kodu ve imaj: https://github.com/hasan-soh-sahin/${{ parameters.name }}
+          - Sahip: ${{ parameters.owner }}
+          - Siklik: ${{ parameters.schedule }}
+          - Kaynak: pod basina 500m / 1Gi istek, 2Gi limit, Spark local[2]
+
+          Merge edilince Airflow DAG'i ~30 sn icinde alir; DAG her calismada isin guncel imajini
+          `airflow-jobs/${{ parameters.name }}-image` ConfigMap'inden (Argo CD senkronlar) okur.
+        sourcePath: ./dag-pr
+        targetPath: dags
+        commitMessage: "DAG ekle: ${{ parameters.name }} (Spark)"
+        gitAuthorName: hasan-soh-sahin
+        gitAuthorEmail: ci-bot@example.com
+
+    - id: register
+      name: Catalog'a kaydet
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+      - title: Uygulama reposu
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: DAG PR'i (merge edilince Airflow'da gorunur)
+        url: ${{ steps['dag-pr'].output.remoteUrl }}
+      - title: Catalog'da ac
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}
+    text:
+      - title: Sonraki adimlar
+        content: |
+          1. **DAG PR'ini merge edin** -> DAG Airflow'da gorunur ve schedule'a girer.
+          2. Ilk imaj ~3-5 dk icinde otomatik build edilir (Spark imaji buyuk) ve Argo CD senkronlar.
+          3. Repoyu klonlayin, `main.py` ve `requirements.txt`'i degistirip push edin; her push yeni imaj uretir.

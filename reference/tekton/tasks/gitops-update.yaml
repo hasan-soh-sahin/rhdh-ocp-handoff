@@ -1,0 +1,70 @@
+# GitOps deploy: yeni imaji uygulama reposundaki deploy/k3d/job-image.yaml ConfigMap'ine commit'ler.
+# Cluster'a Tekton degil Argo CD uygular (Application'i ci-poller olusturur); DAG calisirken imaji
+# bu ConfigMap'ten okur. Push yetkisi: deployer SA'daki github-basic-auth secret'i (tekton.dev/git-0).
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: gitops-update
+  namespace: ci
+spec:
+  params:
+    - name: file
+      type: string
+      default: deploy/k3d/job-image.yaml
+    - name: image
+      type: string
+    - name: app-name
+      type: string
+    - name: namespace
+      type: string
+      default: airflow-jobs
+    - name: revision
+      type: string
+      default: main
+    - name: git-user-name
+      type: string
+      default: tekton-ci   # ci-poller bu yazarin commit'lerinde yeni build baslatmaz
+    - name: git-user-email
+      type: string
+      default: ci-bot@example.com
+  workspaces:
+    - name: source
+  steps:
+    - name: commit-and-push
+      image: alpine/k8s:1.35.0
+      workingDir: $(workspaces.source.path)
+      env:
+        - { name: IMAGE, value: $(params.image) }
+      script: |
+        #!/bin/sh
+        set -eu
+        git config --global --add safe.directory "$PWD"
+        git config user.name "$(params.git-user-name)"
+        git config user.email "$(params.git-user-email)"
+        yq -i '.data.image = strenv(IMAGE)' "$(params.file)"
+        if git diff --quiet; then
+          echo "$(params.file) zaten $IMAGE gosteriyor, commit yok"
+        else
+          git add "$(params.file)"
+          git commit -m "deploy($(params.app-name)): $IMAGE"
+          git push origin "HEAD:$(params.revision)"
+        fi
+    - name: wait-for-argocd
+      image: alpine/k8s:1.35.0
+      script: |
+        #!/bin/sh
+        set -eu
+        app="$(params.app-name)"; ns="$(params.namespace)"; want="$(params.image)"
+        if ! kubectl -n argocd get application "$app" >/dev/null 2>&1; then
+          echo "Argo CD Application '$app' yok; Git guncellendi, senkron beklenmiyor"; exit 0
+        fi
+        # 60 sn'lik yoklamayi beklemeden Git'i hemen okut
+        kubectl -n argocd annotate application "$app" argocd.argoproj.io/refresh=normal --overwrite
+        cur=""
+        for i in $(seq 1 60); do
+          cur=$(kubectl -n "$ns" get cm "$app-image" -o jsonpath='{.data.image}' 2>/dev/null || true)
+          [ "$cur" = "$want" ] && break
+          sleep 5
+        done
+        [ "$cur" = "$want" ] || { echo "Argo CD 5 dk icinde $want'i uygulamadi (su an: $cur)"; exit 1; }
+        echo "Argo CD senkronladi: $ns/$app-image -> $want (DAG'in sonraki calismasi bu imaji kullanir)"

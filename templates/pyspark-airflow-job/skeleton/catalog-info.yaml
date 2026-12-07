@@ -1,0 +1,22 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ${{ values.name }}
+  description: ${{ values.description }}
+  annotations:
+    github.com/project-slug: hasan-soh-sahin/${{ values.name }}
+    # Kubernetes sekmesi (imaj ConfigMap'i + Spark pod'lari) ve Tekton sekmesi (spark-job-build run'lari)
+    backstage.io/kubernetes-id: ${{ values.name }}
+    tekton.dev/cicd: "true"
+    argocd/app-name: ${{ values.name }}
+  tags: [python, spark, airflow-job]
+  links:
+    - url: http://airflow.localhost:8080/dags/${{ values.name }}
+      title: Airflow DAG
+      icon: dashboard
+    - url: https://github.com/hasan-soh-sahin/airflow-demo-dags/blob/main/dags/${{ values.dagFile }}
+      title: DAG dosyasi (ortak repo)
+spec:
+  type: service
+  lifecycle: experimental
+  owner: ${{ values.owner }}

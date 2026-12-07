@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: streamlit-apps
+resources:
+  - ../../base
+  - ingress.yaml
+images:
+  - name: harbor.example.com/proje/${{ values.name }}
+    newName: k3d-registry.localhost:5000/${{ values.name }}
+    newTag: latest   # Tekton pipeline commit SHA ile gunceller
+patches:
+  # k3d lokal registry auth istemez; harbor-robot secret'i yok
+  - target: { kind: Deployment, name: ${{ values.name }} }
+    patch: |-
+      - op: remove
+        path: /spec/template/spec/imagePullSecrets

@@ -1,0 +1,82 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: streamlit-app
+  title: Python Streamlit Uygulamasi
+  description: >-
+    Hazir iskeletle yeni bir Streamlit web uygulamasi olusturur: GitHub'da repo acar ve catalog'a kaydeder.
+    Her push'ta otomatik build edilir ve Argo CD ile http://<ad>.localhost:8080 adresine deploy edilir.
+  tags: [python, streamlit]
+spec:
+  owner: group:platform-team
+  type: website
+
+  parameters:
+    - title: Uygulama bilgileri
+      required: [name, owner]
+      properties:
+        name:
+          title: Uygulama adi
+          type: string
+          description: Kucuk harf, rakam ve tire (orn. satis-dashboard)
+          pattern: '^[a-z0-9]([a-z0-9-]{0,40}[a-z0-9])?$'
+          ui:autofocus: true
+        description:
+          title: Aciklama
+          type: string
+          default: Streamlit uygulamasi
+        owner:
+          title: Sahip takim
+          type: string
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: Group
+
+  steps:
+    - id: fetch
+      name: Iskeleti hazirla
+      action: fetch:template
+      input:
+        url: ./skeleton
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          owner: ${{ parameters.owner }}
+
+    - id: publish
+      name: GitHub'a gonder
+      action: publish:github
+      input:
+        repoUrl: github.com?owner=hasan-soh-sahin&repo=${{ parameters.name }}
+        defaultBranch: main
+        repoVisibility: private
+        description: ${{ parameters.description }}
+        gitAuthorName: hasan-soh-sahin
+        gitAuthorEmail: ci-bot@example.com
+        # k3d cluster'daki ci-poller bu topic'li repolari bulur: Argo CD Application olusturur,
+        # her yeni commit'te Tekton build + GitOps deploy baslatir (~1 dk)
+        topics: [k3d-app]
+
+    - id: register
+      name: Catalog'a kaydet
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+      - title: GitHub reposu
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: Uygulama (ilk deploy ~1-3 dk)
+        url: http://${{ parameters.name }}.localhost:8080
+      - title: Catalog'da ac
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}
+    text:
+      - title: Sonraki adimlar
+        content: |
+          1. Ilk imaj ~1-3 dk icinde otomatik build edilir (Tekton) ve Argo CD `streamlit-apps`'e deploy eder.
+          2. Uygulama: http://${{ parameters.name }}.localhost:8080
+          3. Repoyu klonlayin, `app.py` ve `requirements.txt`'i degistirip push edin; her push yeni surum deploy eder.

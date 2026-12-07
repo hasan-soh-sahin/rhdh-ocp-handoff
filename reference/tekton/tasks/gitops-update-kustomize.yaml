@@ -1,0 +1,71 @@
+# GitOps deploy (web uygulamalari, orn. Streamlit): yeni imaj etiketini uygulama reposunun
+# kustomize overlay'ine commit'ler, Argo CD'nin uygulamasini ve rollout'u bekler.
+# (Python Airflow isleri icin ConfigMap tabanli surum: gitops-update.yaml)
+# Cluster'a Tekton degil Argo CD uygular (Application'i ci-poller olusturur). Push yetkisi:
+# deployer SA'daki github-basic-auth secret'i (tekton.dev/git-0).
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: gitops-update-kustomize
+  namespace: ci
+spec:
+  params:
+    - name: overlay
+      type: string
+      default: deploy/overlays/k3d
+    - name: image-placeholder
+      type: string
+      description: kustomization'daki imaj adi (images[].name)
+    - name: image
+      type: string
+    - name: app-name
+      type: string
+    - name: namespace
+      type: string
+    - name: revision
+      type: string
+      default: main
+    - name: git-user-name
+      type: string
+      default: tekton-ci   # ci-poller bu yazarin commit'lerinde yeni build baslatmaz
+    - name: git-user-email
+      type: string
+      default: ci-bot@example.com
+  workspaces:
+    - name: source
+  steps:
+    - name: commit-and-push
+      image: alpine/k8s:1.35.0
+      workingDir: $(workspaces.source.path)
+      script: |
+        #!/bin/sh
+        set -eu
+        git config --global --add safe.directory "$PWD"
+        git config user.name "$(params.git-user-name)"
+        git config user.email "$(params.git-user-email)"
+        (cd "$(params.overlay)" && kustomize edit set image "$(params.image-placeholder)=$(params.image)")
+        if git diff --quiet; then
+          echo "Overlay zaten $(params.image) gosteriyor, commit yok"
+        else
+          git add "$(params.overlay)/kustomization.yaml"
+          git commit -m "deploy($(params.app-name)): $(params.image)"
+          git push origin "HEAD:$(params.revision)"
+        fi
+    - name: wait-for-argocd
+      image: alpine/k8s:1.35.0
+      script: |
+        #!/bin/sh
+        set -eu
+        app="$(params.app-name)"; ns="$(params.namespace)"; want="$(params.image)"
+        if ! kubectl -n argocd get application "$app" >/dev/null 2>&1; then
+          echo "Argo CD Application '$app' yok; Git guncellendi, senkron beklenmiyor"; exit 0
+        fi
+        # 60 sn'lik yoklamayi beklemeden Git'i hemen okut
+        kubectl -n argocd annotate application "$app" argocd.argoproj.io/refresh=normal --overwrite
+        for i in $(seq 1 60); do
+          cur=$(kubectl -n "$ns" get deploy "$app" -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+          [ "$cur" = "$want" ] && break
+          sleep 5
+        done
+        [ "$cur" = "$want" ] || { echo "Argo CD 5 dk icinde $want'i uygulamadi (su an: $cur)"; exit 1; }
+        kubectl -n "$ns" rollout status deploy/"$app" --timeout=180s

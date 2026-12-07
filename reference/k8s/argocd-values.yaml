@@ -1,0 +1,31 @@
+# Argo CD (argo/argo-cd chart) - k3d demo, hafif kurulum
+# UI: http://argocd.localhost:8080  (admin/admin - demo, prod'a uygun degil)
+global:
+  domain: argocd.localhost
+
+configs:
+  params:
+    server.insecure: true          # TLS'i traefik/ingress yok; duz HTTP
+  secret:
+    # demo: k3d admin parolasi buradaydi (bcrypt); kurumda OpenShift GitOps/SSO kullanilir
+    # argocdServerAdminPassword: <kaldirildi>
+  cm:
+    # Git'i varsayilan 3 dk yerine 60 sn'de bir yokla (webhook localhost'a ulasmaz)
+    timeout.reconciliation: 60s
+    # RHDH Argo CD plugin'i icin API token'li, UI girisi olmayan hesap
+    accounts.rhdh: apiKey
+  rbac:
+    policy.csv: |
+      g, rhdh, role:readonly
+
+server:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    hostname: argocd.localhost
+
+# Demo icin gereksiz bilesenler
+dex:
+  enabled: false
+notifications:
+  enabled: false

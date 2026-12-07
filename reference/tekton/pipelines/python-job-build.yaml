@@ -1,0 +1,54 @@
+# Python Airflow isi (RHDH "Python Airflow Isi" sablonundan uretilen repo):
+#   clone -> pytest -> kaniko build (tag = commit) -> imaji deploy/k3d/job-image.yaml'a commit'le
+#   -> Argo CD airflow-jobs/<ad>-image ConfigMap'ini senkronlar -> DAG sonraki calismada yeni imaji kullanir
+# ci-poller 'k3d-job' topic'li repolarda her yeni commit'te baslatir.
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: python-job-build
+  namespace: ci
+spec:
+  params:
+    - name: repo-url
+      type: string
+    - name: revision
+      type: string
+      default: main
+    - name: app-name
+      type: string
+    - name: registry
+      type: string
+      default: k3d-registry.localhost:5000
+  workspaces:
+    - name: shared
+  tasks:
+    - name: clone
+      taskRef: { name: git-clone }
+      params:
+        - { name: url, value: $(params.repo-url) }
+        - { name: revision, value: $(params.revision) }
+      workspaces:
+        - { name: output, workspace: shared }
+    - name: test
+      runAfter: [clone]
+      taskRef: { name: python-test }
+      workspaces:
+        - { name: source, workspace: shared }
+    - name: build
+      runAfter: [test]
+      taskRef: { name: kaniko-build }
+      params:
+        - name: image
+          value: $(params.registry)/$(params.app-name):$(tasks.clone.results.commit)
+      workspaces:
+        - { name: source, workspace: shared }
+    - name: deploy
+      runAfter: [build]
+      taskRef: { name: gitops-update }
+      params:
+        - { name: app-name, value: $(params.app-name) }
+        - { name: revision, value: $(params.revision) }
+        - name: image
+          value: $(params.registry)/$(params.app-name):$(tasks.clone.results.commit)
+      workspaces:
+        - { name: source, workspace: shared }

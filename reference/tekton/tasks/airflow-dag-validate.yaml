@@ -1,0 +1,29 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: airflow-dag-validate
+  namespace: ci
+spec:
+  params:
+    - name: airflow-image
+      type: string
+      default: apache/airflow:3.2.2
+  workspaces:
+    - name: source
+  steps:
+    - name: validate
+      image: $(params.airflow-image)
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: AIRFLOW__CORE__LOAD_EXAMPLES
+          value: "False"
+        - name: AIRFLOW_HOME
+          value: /tmp/airflow
+        # workspace root sahipli; airflow kullanicisi __pycache__ yazamaz
+        - name: PYTHONPYCACHEPREFIX
+          value: /tmp/pycache
+      script: |
+        #!/bin/bash
+        set -euo pipefail
+        python -m py_compile dags/*.py
+        python tests/test_dag_integrity.py

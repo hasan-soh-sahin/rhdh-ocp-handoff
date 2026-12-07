@@ -1,0 +1,28 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: git-clone
+  namespace: ci
+spec:
+  params:
+    - name: url
+      type: string
+    - name: revision
+      type: string
+      default: main
+  workspaces:
+    - name: output
+  results:
+    - name: commit
+      description: Klonlanan commit SHA (kisa)
+  steps:
+    - name: clone
+      image: alpine/git:latest
+      workingDir: $(workspaces.output.path)
+      script: |
+        #!/bin/sh
+        set -eu
+        rm -rf ./* ./.[!.]* 2>/dev/null || true
+        git clone --depth 1 --branch "$(params.revision)" "$(params.url)" .
+        git rev-parse --short=7 HEAD | tr -d '\n' | tee $(results.commit.path)
+        echo; git log -1 --oneline

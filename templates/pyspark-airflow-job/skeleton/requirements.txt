@@ -1,0 +1,6 @@
+# ${{ values.name }} isinin Python bagimliliklari (sadece bu isin imajina kurulur).
+# PySpark surumu Dockerfile'daki Java (21) ile uyumlu olmali; Spark 4.x Java 17/21 ister.
+pyspark==4.3.0
+pytest==8.4.2
+# Ek kutuphaneleri surumuyle ekleyin, orn:
+# pyarrow==21.0.0
